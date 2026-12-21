@@ -39,7 +39,7 @@ output/
 
 # Keep empty asset folders
 !assets/.gitkeep
-!issues/**/assets/.gitkeep
+issues/
 
 # Untracked temporary files
 *.log

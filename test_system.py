@@ -51,8 +51,8 @@ class NewspaperTests(unittest.TestCase):
 
     def test_sample_files_equal(self):
         root=ROOT/'samples'
-        a=load_and_merge(root/'動作確認用_架空回答.csv',5)
-        b=load_and_merge(root/'動作確認用_架空回答.xlsx',5)
+        a=load_and_merge(root/'demo_answer.csv',5)
+        b=load_and_merge(root/'demo_answer.xlsx',5)
         self.assertEqual(a.latest['翔峰寮']['display'], b.latest['翔峰寮']['display'])
         self.assertEqual(a.latest['秀峰寮東']['display'], b.latest['秀峰寮東']['display'])
         self.assertEqual(a.latest['秀峰寮西']['display'], b.latest['秀峰寮西']['display'])
@@ -74,7 +74,7 @@ class NewspaperTests(unittest.TestCase):
             merge_rows(data,5)
 
     def test_corrupt_csv_rejected(self):
-        source=Path('/mnt/data/寮生会新聞 Vol.csv')
+        source=Path('/nonexistent/corrupt_forms.csv')
         if source.exists():
             with self.assertRaises(InputProblem):load_and_merge(source,5)
 
@@ -85,14 +85,15 @@ class NewspaperTests(unittest.TestCase):
     def test_both_pdfs_created_one_page(self):
         with tempfile.TemporaryDirectory() as tmp:
             out=Path(tmp)/'issue'
-            r=compile_once(ROOT/'samples'/'動作確認用_架空回答.xlsx',ROOT/'edition.json',out,5,['classic','blue'],False,95)
+            r=compile_once(ROOT/'samples'/'demo_answer.xlsx',ROOT/'edition.json',out,5,['typeC','typeB'],False,95)
             self.assertEqual(r['submitted'],5)
-            for layout in ('classic','blue'):
+            for layout in ('typeC','typeB'):
                 pdfs=list((out/layout).glob('*.pdf'))
                 self.assertEqual(len(pdfs),1)
+                self.assertEqual(pdfs[0].name,f'DormNewsVol5_{layout}.pdf')
                 self.assertGreater(pdfs[0].stat().st_size,8000)
-            self.assertTrue((out/'提出状況.html').exists())
-            for layout in ('classic','blue'):
+            self.assertTrue((out/'status.html').exists())
+            for layout in ('typeC','typeB'):
                 html_file=next((out/layout).glob('*.html'))
                 html=html_file.read_text(encoding='utf-8')
                 self.assertIn('data-department=\"秀峰寮東\"', html)
@@ -100,12 +101,13 @@ class NewspaperTests(unittest.TestCase):
                 self.assertNotIn('data-department=\"予備\"', html)
                 self.assertIn('秀峰寮東', html)
                 self.assertIn('秀峰寮西', html)
-                self.assertIn('<footer class="footer">寮生会庶務/vol.5/2026/10</footer>', html)
+                self.assertNotIn('寮生会庶務/vol.', html)
                 self.assertIn('発行：2026年10月', html)
-            status=(out/'提出状況.html').read_text(encoding='utf-8')
+                self.assertIn('data-article="3"',html)
+            status=(out/'status.html').read_text(encoding='utf-8')
             self.assertIn('5/16部署', status)
 
-    def test_footer_changes_with_edition_and_validates_month(self):
+    def test_issue_date_updates_and_no_footer(self):
         with tempfile.TemporaryDirectory() as td:
             temp = Path(td)
             edition = json.loads((ROOT/'edition.json').read_text(encoding='utf-8'))
@@ -114,10 +116,10 @@ class NewspaperTests(unittest.TestCase):
             target = temp/'edition.json'
             target.write_text(json.dumps(edition, ensure_ascii=False), encoding='utf-8')
             output = temp/'Vol6'
-            compile_once(ROOT/'samples'/'動作確認用_架空回答.xlsx', target, output, 6, ['classic','blue'], False, 95)
-            for mode in ('classic','blue'):
+            compile_once(ROOT/'samples'/'demo_answer.xlsx', target, output, 6, ['typeC','typeB'], False, 95)
+            for mode in ('typeC','typeB'):
                 html = next((output/mode).glob('*.html')).read_text(encoding='utf-8')
-                self.assertIn('<footer class="footer">寮生会庶務/vol.6/2027/2</footer>', html)
+                self.assertNotIn('寮生会庶務/vol.', html)
                 self.assertIn('発行：2027年2月', html)
             edition['issue_month'] = 13
             target.write_text(json.dumps(edition, ensure_ascii=False), encoding='utf-8')
@@ -170,13 +172,75 @@ class NewspaperTests(unittest.TestCase):
             file=root/'edition.json'
             file.write_text(json.dumps(edition,ensure_ascii=False),encoding='utf-8')
             out=root/'out'
-            compile_once(ROOT/'samples'/'動作確認用_架空回答.xlsx',file,out,5,['classic','blue'],False,95)
-            for design in ('classic','blue'):
+            compile_once(ROOT/'samples'/'demo_answer.xlsx',file,out,5,['typeC','typeB'],False,95)
+            for design in ('typeC','typeB'):
                 html=next((out/design).glob('*.html')).read_text('utf-8')
                 self.assertIn('data-image-count="2"',html)
                 self.assertIn('data-image-count="1"',html)
                 self.assertEqual(html.count('alt="記事写真'),3)
+                self.assertIn('data-article="3"',html)
                 self.assertEqual(len(list((out/design).glob('*.pdf'))),1)
+
+    def test_normal_length_for_all_departments_both_designs(self):
+        # 設問①②③が各30文字、合計90文字でも16部署すべて印刷できる。
+        a, b, c = '漢' * 30, '連' * 30, '他' * 30
+        with tempfile.TemporaryDirectory() as td:
+            d=Path(td); src=d/'all30.csv'
+            with src.open('w', encoding='utf-8-sig', newline='') as f:
+                w=csv.writer(f); w.writerow(H)
+                for i, dept in enumerate(FORM_DEPARTMENTS):
+                    w.writerow([i+1,'','2026/10/29 10:30','','',dept,a,b,c])
+            out=d/'out'
+            result=compile_once(src, ROOT/'edition.json', out,5,['typeC','typeB'],False,105)
+            self.assertEqual(result['submitted'],16)
+            for design in ('typeC','typeB'):
+                pdf=next((out/design).glob('*.pdf'))
+                self.assertGreater(pdf.stat().st_size, 8000)
+
+    def test_notices_removed_and_intro_same_geometry(self):
+        # 旧号のnoticesキーがあっても無視し、両デザインで表示しない。
+        with tempfile.TemporaryDirectory() as td:
+            d=Path(td); edition=json.loads((ROOT/'edition.json').read_text('utf-8'))
+            edition['notices']=['このお知らせは表示されない']
+            file=d/'edition.json';file.write_text(json.dumps(edition,ensure_ascii=False),encoding='utf-8')
+            out=d/'out'
+            compile_once(ROOT/'samples'/'demo_answer.xlsx',file,out,5,['typeC','typeB'],False,105)
+            for mode in ('typeC','typeB'):
+                html=next((out/mode).glob('*.html')).read_text(encoding='utf-8')
+                self.assertNotIn('このお知らせは表示されない',html)
+                self.assertNotIn('class="notice"',html)
+            css=(ROOT/'templates'/'newspaper.html').read_text(encoding='utf-8')
+            self.assertIn('.classic .intro{top:160px;left:35px;width:720px;height:31px;',css)
+            self.assertIn('.blue .intro{left:35px;top:160px;width:720px;height:31px;',css)
+
+    def test_restored_report_geometry_and_filled_blue_title(self):
+        from playwright.sync_api import sync_playwright
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / 'out'
+            compile_once(ROOT/'samples'/'demo_answer.xlsx', ROOT/'edition.json', out, 5, ['typeC','typeB'], False, 95)
+            with sync_playwright() as p:
+                browser = p.chromium.launch(headless=True, executable_path='/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None)
+                for design in ('typeB', 'typeC'):
+                    page = browser.new_page(viewport={'width':794,'height':1123})
+                    html = next((out/design).glob('*.html')).read_text(encoding='utf-8')
+                    page.set_content(html, wait_until='load')
+                    metrics = page.evaluate('''() => {
+                      const q = selector => document.querySelector(selector).getBoundingClientRect();
+                      const text=document.querySelector('.mast-title');
+                      return {height:q('.report-grid').height,
+                              bottom:q('.report-grid').bottom-q('.paper').top,
+                              blueFill:getComputedStyle(text).color,
+                              stroke:getComputedStyle(text).webkitTextStrokeWidth,
+                              footer:document.querySelector('.footer') !== null};
+                    }''')
+                    self.assertEqual(metrics['height'],509)
+                    self.assertLessEqual(metrics['bottom'],1110)
+                    if design == 'typeB':
+                        self.assertEqual(metrics['blueFill'],'rgb(20, 105, 182)')
+                        self.assertEqual(metrics['stroke'],'0px')
+                    self.assertFalse(metrics['footer'])
+                    page.close()
+                browser.close()
 
     def test_too_long_body_blocks_pdf(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -187,9 +251,9 @@ class NewspaperTests(unittest.TestCase):
                 w.writerow(['1','','2026/10/29 10:00','','','翔峰寮','長'*140,'連絡'*100,''])
             out=d/'out'
             with self.assertRaises(InputProblem):
-                compile_once(src,ROOT/'edition.json',out,5,['classic'],False,95)
-            self.assertFalse(list((out/'classic').glob('*.pdf')))
-            state=json.loads((out/'提出状況.json').read_text(encoding='utf-8'))
+                compile_once(src,ROOT/'edition.json',out,5,['typeC'],False,95)
+            self.assertFalse(list((out/'typeC').glob('*.pdf')))
+            state=json.loads((out/'status.json').read_text(encoding='utf-8'))
             self.assertIn('OVERFLOW',state['status'])
 
 

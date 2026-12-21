@@ -196,6 +196,14 @@ def parse_time(value) -> datetime:
     if isinstance(value, date):
         return datetime(value.year, value.month, value.day)
     raw = str(value or "").strip()
+    # read_xlsx_xml は日時セルを Excel シリアル値(float)で返す。
+    # get() が文字列に変換するため、数値文字列にも対応する。
+    try:
+        excel_serial = float(raw)
+    except ValueError:
+        excel_serial = None
+    if excel_serial is not None and 30000 < excel_serial < 90000:
+        return datetime(1899, 12, 30) + timedelta(days=excel_serial)
     raw = raw.replace("年", "/").replace("月", "/").replace("日", " ")
     raw = raw.replace("午前", "AM ").replace("午後", "PM ")
     raw = raw.replace("T", " ").replace("Z", "")

@@ -21,7 +21,7 @@
   "category": "DORM LIFE / 01",
   "title": "イベント開催",
   "body": "記事本文",
-  "images": ["assets/写真1.jpg"]
+  "images": ["assets/Photo1.jpg"]
 }
 ```
 
@@ -32,7 +32,7 @@
   "category": "DORM LIFE / 01",
   "title": "イベント開催",
   "body": "記事本文",
-  "images": ["assets/写真1.jpg", "assets/写真2.jpg"]
+  "images": ["assets/Photo1.jpg", "assets/Photo2.jpg"]
 }
 ```
 
@@ -43,16 +43,16 @@ NITNC_DormNews/
 └── issues/
     └── Vol06/
         ├── edition.json
-        ├── 回答.xlsx
+        ├── answer.xlsx
         └── assets/
-            ├── 写真1.jpg
-            └── 写真2.jpg
+            ├── Photo1.jpg
+            └── Photo2.jpg
 ```
 
 生成コマンドは従来どおり、`generate.py`のある`NITNC_DormNews`フォルダで実行します。
 
 ```powershell
-python generate.py --input "issues/Vol06/回答.xlsx" --edition "issues/Vol06/edition.json" --volume 6 --design both
+python generate.py --input "issues/Vol06/answer.xlsx" --edition "issues/Vol06/edition.json" --volume 6 --design both
 ```
 
 ### 注意
@@ -60,6 +60,6 @@ python generate.py --input "issues/Vol06/回答.xlsx" --edition "issues/Vol06/ed
 - 画像は多くても**2枚**です。3枚以上はエラーになります。
 - 対応形式は JPEG / PNG / WebP、ファイルサイズは**1枚8MBまで**です。
 - 写真は枠に合わせて**中央でトリミング**されます。2枚の場合は左右均等幅です。
-- 既存の `"image": "assets/写真1.jpg"` は従来どおり使えます。`images`と`image`を同時に指定しないでください。
+- 既存の `"image": "assets/Photo1.jpg"` は従来どおり使えます。`images`と`image`を同時に指定しないでください。
 - GitHub公開用`.gitignore`で実際の画像は除外されています。画像は手元で管理してください。
 - 生成画像はデモでも配布前に内容・掲載許可を確認してください。
