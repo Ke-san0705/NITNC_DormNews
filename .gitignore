@@ -46,3 +46,5 @@ issues/
 *.tmp
 *.bak
 ~$*
+
+issues/
