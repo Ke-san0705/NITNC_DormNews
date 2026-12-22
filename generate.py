@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import io
 from html import escape
 import json
 import mimetypes
@@ -25,6 +26,44 @@ ROOT = Path(__file__).resolve().parent
 TEMPLATES = {"typeB": "typeB", "typeC": "typeC"}
 DESIGN_ALIASES = {"typeB": "typeB", "typeC": "typeC", "blue": "typeB", "classic": "typeC"}
 HTML_DESIGNS = {"typeB": "blue", "typeC": "classic"}
+
+
+
+# 写真は紙面表示に必要な解像度まで縮小してから埋め込む。
+# 1枚表示でも横約94mm（300dpiで約1110px）なので、長辺1200pxあれば印刷品質は落ちない。
+# 元ファイルは変更しない。Pillowが無い環境では元のまま埋め込む。
+IMAGE_MAX_EDGE = 1200
+IMAGE_JPEG_QUALITY = 85
+
+
+def embed_image(filepath: Path, mime: str) -> str:
+    """画像をdata URI化する。長辺が上限を超える場合のみ縮小・再圧縮する。"""
+    original = filepath.read_bytes()
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        return f"data:{mime};base64,{base64.b64encode(original).decode('ascii')}"
+    try:
+        with Image.open(io.BytesIO(original)) as img:
+            # スマホ写真のEXIF回転を実ピクセルに反映してから縮小する（横倒し防止）
+            img = ImageOps.exif_transpose(img)
+            if max(img.size) <= IMAGE_MAX_EDGE:
+                return f"data:{mime};base64,{base64.b64encode(original).decode('ascii')}"
+            img.thumbnail((IMAGE_MAX_EDGE, IMAGE_MAX_EDGE), Image.LANCZOS)
+            buf = io.BytesIO()
+            if mime == "image/png":
+                # 文字入り画像のにじみを避けるためPNGは形式を保つ
+                img.save(buf, format="PNG", optimize=True)
+                out_mime = "image/png"
+            else:
+                img.convert("RGB").save(buf, format="JPEG", quality=IMAGE_JPEG_QUALITY)
+                out_mime = "image/jpeg"
+        data = buf.getvalue()
+        if len(data) >= len(original):
+            return f"data:{mime};base64,{base64.b64encode(original).decode('ascii')}"
+        return f"data:{out_mime};base64,{base64.b64encode(data).decode('ascii')}"
+    except Exception:
+        return f"data:{mime};base64,{base64.b64encode(original).decode('ascii')}"
 
 
 def validate_edition(edition_file: Path, volume: int) -> tuple[dict, list[dict]]:
@@ -104,9 +143,7 @@ def validate_edition(edition_file: Path, volume: int) -> tuple[dict, list[dict]]
                 raise InputProblem(f"記事{i}の画像形式は.jpg、.png、.webpを使用してください: {img}")
             if filepath.stat().st_size > 8_000_000:
                 raise InputProblem(f"記事{i}の画像サイズが大きすぎます（1枚8MB上限）: {img}")
-            item["image_sources"].append(
-                f"data:{mime};base64,{base64.b64encode(filepath.read_bytes()).decode('ascii')}"
-            )
+            item["image_sources"].append(embed_image(filepath, mime))
         if not image_paths:
             item["date_label"] = item.get("date_label", "PHOTO")
         articles.append(item)
